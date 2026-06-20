@@ -26,7 +26,9 @@ const MESSAGE_TYPES = {
   DRAW: "DRAW",
   ERASE: "ERASE",
   CHANGE_PEN: "CHANGE_PEN",
-  CHANGE_PEN_SIZE: "CHANGE_PEN_SIZE"
+  CHANGE_PEN_SIZE: "CHANGE_PEN_SIZE",
+  ERROR: "ERROR",
+  ROTATED: "ROTATED",
 };
 
 const styles = StyleSheet.create({
@@ -172,11 +174,29 @@ const SignatureView = forwardRef(
 
       // Update dataURL in WebView without full reload
       if (dataURL) {
+        const truncatedForLog = dataURL.length > 80 ? dataURL.substring(0, 80) : dataURL;
         const script = `
-          dataURL = '${dataURL}';
-          if (signaturePad && signaturePad.isEmpty()) {
-            signaturePad.fromDataURL(dataURL);
-          }
+          (function() {
+            dataURL = '${dataURL.replace(/'/g, "\\'")}';
+            if (!dataURL || dataURL === '') {
+              window.ReactNativeWebView && window.ReactNativeWebView.postMessage('EMPTY');
+              return;
+            }
+            if (signaturePad) {
+              try {
+                signaturePad.clear();
+                signaturePad.fromDataURL(dataURL, {}, function(err) {
+                  if (err) {
+                    var msg = 'fromDataURL decode failed: ' + '${truncatedForLog.replace(/'/g, "\\'")}';
+                    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg }));
+                  }
+                });
+              } catch (syncErr) {
+                var msg2 = 'fromDataURL decode failed: ' + '${truncatedForLog.replace(/'/g, "\\'")}';
+                window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg2 }));
+              }
+            }
+          })();
           true;
         `;
         try {
@@ -206,6 +226,27 @@ const SignatureView = forwardRef(
       const data = e.nativeEvent.data;
 
       try {
+        // Handle structured JSON messages first (ERROR, ROTATED, etc.)
+        if (isJson(data)) {
+          const parsed = JSON.parse(data);
+          if (parsed && typeof parsed === 'object' && parsed.type) {
+            switch (parsed.type) {
+              case MESSAGE_TYPES.ERROR:
+                try {
+                  onError(new Error(parsed.message || 'Signature pad error'));
+                } catch (err) {
+                  console.warn('Error in onError callback:', err);
+                }
+                return;
+              case MESSAGE_TYPES.ROTATED:
+                return;
+              default:
+                // Fall through to other handlers if not a special type
+                break;
+            }
+          }
+        }
+
         switch (data) {
           case MESSAGE_TYPES.BEGIN:
             onBegin();
@@ -249,7 +290,7 @@ const SignatureView = forwardRef(
       } catch (error) {
         console.error("Error handling WebView message:", error);
       }
-    }, [onBegin, onEnd, onEmpty, onClear, onUndo, onRedo, onDraw, onErase, onChangePenColor, onChangePenSize, onGetData, onOK]);
+    }, [onBegin, onEnd, onEmpty, onClear, onUndo, onRedo, onDraw, onErase, onChangePenColor, onChangePenSize, onGetData, onOK, onError]);
 
     // Enhanced WebView method execution with error handling
     const executeWebViewMethod = useCallback((method, params = []) => {
@@ -299,6 +340,13 @@ const SignatureView = forwardRef(
           }
           executeWebViewMethod('fromData', [pointGroups, false]);
         },
+        rotateSignature: (angle) => {
+          if (angle !== 0 && angle !== 90 && angle !== 180 && angle !== 270) {
+            console.warn('rotateSignature: angle must be one of 0, 90, 180, 270');
+            return;
+          }
+          executeWebViewMethod('rotateSignature', [angle]);
+        },
         // New method to set dataURL without causing WebView reload
         setDataURL: (url) => {
           if (typeof url !== 'string') {
@@ -309,14 +357,29 @@ const SignatureView = forwardRef(
             console.warn('WebView ref is null when calling setDataURL');
             return;
           }
+          const truncated = url.length > 80 ? url.substring(0, 80) : url;
           const script = `
-            dataURL = '${url}';
-            if (signaturePad) {
-              signaturePad.clear();
-              if (dataURL) {
-                signaturePad.fromDataURL(dataURL);
+            (function() {
+              dataURL = '${url.replace(/'/g, "\\'")}';
+              if (!dataURL || dataURL === '') {
+                window.ReactNativeWebView && window.ReactNativeWebView.postMessage('EMPTY');
+                return;
               }
-            }
+              if (signaturePad) {
+                signaturePad.clear();
+                try {
+                  signaturePad.fromDataURL(dataURL, {}, function(err) {
+                    if (err) {
+                      var msg = 'fromDataURL decode failed: ' + '${truncated.replace(/'/g, "\\'")}';
+                      window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg }));
+                    }
+                  });
+                } catch (syncErr) {
+                  var msg2 = 'fromDataURL decode failed: ' + '${truncated.replace(/'/g, "\\'")}';
+                  window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg2 }));
+                }
+              }
+            })();
             true;
           `;
           try {

@@ -5,7 +5,7 @@ declare module "react-native-signature-canvas" {
 
   // Enhanced type definitions with better error handling
 
-  type ImageType = "image/png" | "image/jpeg" | "image/svg+xml";
+  type ImageType = "image/png" | "image/jpeg" | "image/svg+xml" | "application/pdf" | "application";
 
   type DataURL = string; // Simplified - should be base64 data URL
 
@@ -17,6 +17,9 @@ declare module "react-native-signature-canvas" {
   type SignatureCallback = (signature: string) => void;
   type EmptyCallback = () => void;
   type ErrorCallback = (error: Error) => void;
+
+  // Rotation angle type - only 0, 90, 180, 270 are supported
+  type RotationAngle = 0 | 90 | 180 | 270;
 
   export type SignatureViewProps = {
     androidHardwareAccelerationDisabled?: boolean;
@@ -35,7 +38,7 @@ declare module "react-native-signature-canvas" {
     minWidth?: number;
     maxWidth?: number;
     minDistance?: number;
-    onError?: ErrorCallback; // Added missing prop
+    onError?: ErrorCallback;
     nestedScrollEnabled?: boolean;
     showsVerticalScrollIndicator?: boolean;
     onOK?: SignatureCallback;
@@ -51,7 +54,6 @@ declare module "react-native-signature-canvas" {
     onBegin?: EmptyCallback;
     onEnd?: EmptyCallback;
     onLoadEnd?: EmptyCallback;
-    onError?: ErrorCallback; // Added missing error callback
     overlayHeight?: number;
     overlayWidth?: number;
     overlaySrc?: string;
@@ -81,6 +83,15 @@ declare module "react-native-signature-canvas" {
     setDataURL: (url: string) => void;
     /** Force reinitialize WebView - useful for bottom sheets/modals where WebView state is lost */
     reinitialize: () => void;
+    /**
+     * Rotate the current canvas content to the specified angle.
+     * Only supports 0, 90, 180, 270 degrees.
+     * - Does not affect undo/redo history stack
+     * - Previously drawn strokes are preserved
+     * - Post-rotation exports reflect the rotated version
+     * - trimWhitespace recalculates boundaries after rotation
+     */
+    rotateSignature: (angle: RotationAngle) => void;
   };
 
   // Enhanced component interface with better type safety
@@ -93,5 +104,5 @@ declare module "react-native-signature-canvas" {
   export default SignatureView;
 
   // Export additional types for external use
-  export { SignatureViewProps, SignatureViewRef, ImageType, DataURL };
+  export { SignatureViewProps, SignatureViewRef, ImageType, DataURL, RotationAngle };
 }

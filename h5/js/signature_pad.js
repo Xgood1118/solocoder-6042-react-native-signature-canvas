@@ -11,16 +11,17 @@ export default `
 }(this, (function () { 'use strict';
 
   var Point = (function () {
-      function Point(x, y, time) {
+      function Point(x, y, time, pressure) {
           this.x = x;
           this.y = y;
           this.time = time || Date.now();
+          this.pressure = pressure !== undefined ? pressure : 0.5;
       }
       Point.prototype.distanceTo = function (start) {
           return Math.sqrt(Math.pow(this.x - start.x, 2) + Math.pow(this.y - start.y, 2));
       };
       Point.prototype.equals = function (other) {
-          return this.x === other.x && this.y === other.y && this.time === other.time;
+          return this.x === other.x && this.y === other.y && this.time === other.time && this.pressure === other.pressure;
       };
       Point.prototype.velocityFrom = function (start) {
           return this.time !== start.time
@@ -145,6 +146,7 @@ export default `
           this._startingSignature = null;
           this._isDrawing = true;
           this._history = [];
+          this._hasRealPressure = false;
           this._handleMouseDown = function (event) {
               if (event.which === 1) {
                   _this._mouseButtonDown = true;
@@ -318,6 +320,7 @@ export default `
           return this._data;
       };
       SignaturePad.prototype._strokeBegin = function (event) {
+        this._hasRealPressure = false;
         var newPointGroup = {
           color: this.penColor,
           dotSize: typeof this.dotSize === 'function' ? this.dotSize() : this.dotSize,
@@ -337,7 +340,18 @@ export default `
       SignaturePad.prototype._strokeUpdate = function (event) {
           var x = event.clientX;
           var y = event.clientY;
-          var point = this._createPoint(x, y);
+          var pressure = 0.5;
+          if (event.pressure !== undefined && event.pressure !== null) {
+              pressure = event.pressure;
+          } else if (event.touches && event.touches.length > 0 && event.touches[0].force !== undefined) {
+              pressure = event.touches[0].force;
+          } else if (event.changedTouches && event.changedTouches.length > 0 && event.changedTouches[0].force !== undefined) {
+              pressure = event.changedTouches[0].force;
+          }
+          if (pressure !== 0.5 && pressure !== 0) {
+              this._hasRealPressure = true;
+          }
+          var point = this._createPoint(x, y, pressure);
           var lastPointGroup = this._data[this._data.length - 1];
           var lastPoints = lastPointGroup.points;
           var lastPoint = lastPoints.length > 0 && lastPoints[lastPoints.length - 1];
@@ -356,7 +370,8 @@ export default `
               lastPoints.push({
                   time: point.time,
                   x: point.x,
-                  y: point.y
+                  y: point.y,
+                  pressure: point.pressure
               });
           }
       };
@@ -387,14 +402,16 @@ export default `
           this._lastPoints = [];
           this._lastVelocity = 0;
           this._lastWidth = typeof this.dotSize === 'function' ? this.dotSize() : this.dotSize;
+          this._lastPressure = 0.5;
           this._ctx.fillStyle = this.penColor;
       };
-      SignaturePad.prototype._createPoint = function (x, y) {
+      SignaturePad.prototype._createPoint = function (x, y, pressure) {
           var rect = this.canvas.getBoundingClientRect();
+          var p = pressure !== undefined ? pressure : 0.5;
           if (<%orientation%>) {
-            return new Point(y - rect.top, rect.left+rect.width-x, new Date().getTime());
+            return new Point(y - rect.top, rect.left+rect.width-x, new Date().getTime(), p);
           } else {
-            return new Point(x - rect.left, y - rect.top, new Date().getTime());
+            return new Point(x - rect.left, y - rect.top, new Date().getTime(), p);
           }
       };
       SignaturePad.prototype._addPoint = function (point, minWidth = this.minWidth, maxWidth = this.maxWidth) {
@@ -412,9 +429,23 @@ export default `
           return null;
       };
       SignaturePad.prototype._calculateCurveWidths = function (startPoint, endPoint, minWidth = this.minWidth, maxWidth = this.maxWidth) {
+          var newWidth;
+          if (this._hasRealPressure) {
+              var avgPressure = (startPoint.pressure + endPoint.pressure) / 2;
+              avgPressure = Math.min(Math.max(avgPressure, 0), 1);
+              newWidth = minWidth + avgPressure * (maxWidth - minWidth);
+              var startW = minWidth + startPoint.pressure * (maxWidth - minWidth);
+              var endW = minWidth + endPoint.pressure * (maxWidth - minWidth);
+              var widths = {
+                  end: endW,
+                  start: startW
+              };
+              this._lastWidth = endW;
+              return widths;
+          }
           var velocity = this.velocityFilterWeight * endPoint.velocityFrom(startPoint) +
               (1 - this.velocityFilterWeight) * this._lastVelocity;
-          var newWidth = this._strokeWidth(velocity, minWidth, maxWidth);
+          newWidth = this._strokeWidth(velocity, minWidth, maxWidth);
           var widths = {
               end: newWidth,
               start: this._lastWidth
@@ -464,6 +495,9 @@ export default `
         var color = _a.color, point = _a.point;
         var ctx = this._ctx;
         var width = _a.dotSize ? _a.dotSize : typeof this.dotSize === "function" ? this.dotSize() : this.dotSize;
+        if (this._hasRealPressure && point.pressure !== undefined && point.pressure !== 0.5) {
+            width = this.minWidth + point.pressure * (this.maxWidth - this.minWidth);
+        }
         ctx.beginPath();
         this._drawCurveSegment(point.x, point.y, width);
         ctx.closePath();
@@ -480,12 +514,20 @@ export default `
           this._lastWidth = dotSize;
           if (points.length > 1) {
             for (var j = 0; j < points.length; j++) {
-              var point = new Point(points[j].x, points[j].y, points[j].time);
+              var p = points[j];
+              var point = new Point(p.x, p.y, p.time, p.pressure);
+              if (p.pressure !== undefined && p.pressure !== 0.5) {
+                  this._hasRealPressure = true;
+              }
               this._ctx.globalCompositeOperation = compositeOperation;
               var curve = this._addPoint(point, minWidth, maxWidth);
               if (curve) drawCurve({ color, curve });
             };
-          } else drawDot({ color, point: points[0], dotSize });
+          } else {
+            var firstP = points[0];
+            var firstPoint = new Point(firstP.x, firstP.y, firstP.time, firstP.pressure);
+            drawDot({ color, point: firstPoint, dotSize });
+          }
         };
         this._ctx.globalCompositeOperation = this._isDrawing ? "source-over" : "destination-out";
       };
