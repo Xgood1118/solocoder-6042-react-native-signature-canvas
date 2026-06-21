@@ -132,7 +132,7 @@ const SignatureView = forwardRef(
       script = script.replace(/<%trimWhitespace%>/g, trimWhitespace);
       script = script.replace(/<%imageType%>/g, imageType || "image/png");
       // Use currentDataURLRef to get the latest dataURL value
-      script = script.replace(/<%dataURL%>/g, currentDataURLRef.current || "");
+      script = script.replace(/<%dataURL%>/g, currentDataURLRef.current ?? "");
       script = script.replace(/<%penColor%>/g, penColor || "black");
       script = script.replace(/<%backgroundColor%>/g, backgroundColor || "rgba(255,255,255,0)");
       script = script.replace(/<%dotSize%>/g, dotSize || "null");
@@ -172,38 +172,37 @@ const SignatureView = forwardRef(
 
       prevDataURLRef.current = dataURL;
 
-      // Update dataURL in WebView without full reload
-      if (dataURL) {
-        const truncatedForLog = dataURL.length > 80 ? dataURL.substring(0, 80) : dataURL;
-        const script = `
-          (function() {
-            dataURL = '${dataURL.replace(/'/g, "\\'")}';
-            if (!dataURL || dataURL === '') {
-              window.ReactNativeWebView && window.ReactNativeWebView.postMessage('EMPTY');
-              return;
+      const truncatedForLog = dataURL && dataURL.length > 80 ? dataURL.substring(0, 80) : dataURL;
+      const escapedDataURL = dataURL ? dataURL.replace(/'/g, "\\'") : '';
+
+      const script = `
+        (function() {
+          dataURL = '${escapedDataURL}';
+          if (!dataURL || dataURL === '') {
+            window.ReactNativeWebView && window.ReactNativeWebView.postMessage('EMPTY');
+            return;
+          }
+          if (signaturePad) {
+            try {
+              signaturePad.clear();
+              signaturePad.fromDataURL(dataURL, {}, function(err) {
+                if (err) {
+                  var msg = 'fromDataURL decode failed: ' + '${truncatedForLog && truncatedForLog.replace(/'/g, "\\'")}';
+                  window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg }));
+                }
+              });
+            } catch (syncErr) {
+              var msg2 = 'fromDataURL decode failed: ' + '${truncatedForLog && truncatedForLog.replace(/'/g, "\\'")}';
+              window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg2 }));
             }
-            if (signaturePad) {
-              try {
-                signaturePad.clear();
-                signaturePad.fromDataURL(dataURL, {}, function(err) {
-                  if (err) {
-                    var msg = 'fromDataURL decode failed: ' + '${truncatedForLog.replace(/'/g, "\\'")}';
-                    window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg }));
-                  }
-                });
-              } catch (syncErr) {
-                var msg2 = 'fromDataURL decode failed: ' + '${truncatedForLog.replace(/'/g, "\\'")}';
-                window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg2 }));
-              }
-            }
-          })();
-          true;
-        `;
-        try {
-          webViewRef.current.injectJavaScript(script);
-        } catch (error) {
-          console.warn("Failed to update dataURL:", error);
-        }
+          }
+        })();
+        true;
+      `;
+      try {
+        webViewRef.current.injectJavaScript(script);
+      } catch (error) {
+        console.warn("Failed to update dataURL:", error);
       }
     }, [dataURL, loading]);
 
@@ -357,10 +356,12 @@ const SignatureView = forwardRef(
             console.warn('WebView ref is null when calling setDataURL');
             return;
           }
-          const truncated = url.length > 80 ? url.substring(0, 80) : url;
+          const truncated = url && url.length > 80 ? url.substring(0, 80) : url;
+          const escapedURL = url ? url.replace(/'/g, "\\'") : '';
+          const escapedTruncated = truncated ? truncated.replace(/'/g, "\\'") : '';
           const script = `
             (function() {
-              dataURL = '${url.replace(/'/g, "\\'")}';
+              dataURL = '${escapedURL}';
               if (!dataURL || dataURL === '') {
                 window.ReactNativeWebView && window.ReactNativeWebView.postMessage('EMPTY');
                 return;
@@ -370,12 +371,12 @@ const SignatureView = forwardRef(
                 try {
                   signaturePad.fromDataURL(dataURL, {}, function(err) {
                     if (err) {
-                      var msg = 'fromDataURL decode failed: ' + '${truncated.replace(/'/g, "\\'")}';
+                      var msg = 'fromDataURL decode failed: ' + '${escapedTruncated}';
                       window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg }));
                     }
                   });
                 } catch (syncErr) {
-                  var msg2 = 'fromDataURL decode failed: ' + '${truncated.replace(/'/g, "\\'")}';
+                  var msg2 = 'fromDataURL decode failed: ' + '${escapedTruncated}';
                   window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ERROR', message: msg2 }));
                 }
               }

@@ -44,7 +44,7 @@ export default `
                 }
             };
             restoreImg.src = dataURLBackup;
-        } else if (dataURL) {
+        } else if (typeof dataURL === 'string') {
             if (!dataURL || dataURL === '') {
                 window.ReactNativeWebView && window.ReactNativeWebView.postMessage("EMPTY");
             } else {
@@ -395,7 +395,9 @@ export default `
 
     var dataURL = '<%dataURL%>';
 
-    if (dataURL) {
+    if (dataURL === '' || !dataURL) {
+        window.ReactNativeWebView && window.ReactNativeWebView.postMessage('EMPTY');
+    } else {
         var truncatedForMsg = dataURL.substring(0, 80);
         try {
             signaturePad.fromDataURL(dataURL, {}, function(err) {
